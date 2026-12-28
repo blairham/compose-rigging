@@ -1,6 +1,12 @@
 services:
   api:
-    image: dev-shop-api
+    depends_on:
+      api-init-warm:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
     build:
       args:
         VERSION: "1.2"
@@ -12,46 +18,28 @@ services:
       context: /src/shop/api
       dockerfile: Containerfile
       target: release
-    entrypoint:
-      - /bin/api
-    command:
-      - serve
-      - --port
-      - "8080"
+    labels:
+      io.github.blairham.compose-rigging.cluster: docker-1
+      io.github.blairham.compose-rigging.env: Dev.Shop
+      io.github.blairham.compose-rigging.owner: alice
+      io.github.blairham.compose-rigging.role: main
+      io.github.blairham.compose-rigging.service: api
+      io.github.blairham.compose-rigging.stack: shop
     environment:
       DB_PASSWORD: null
       GREETING: costs $$5
-    ports:
-      - 127.0.0.1:18080:8080/tcp
-    volumes:
-      - tmpfs:
-          size: 67108864
-        type: tmpfs
-        target: /tmp
-      - type: bind
-        source: /src/shop/config
-        target: /etc/api
-        read_only: true
-    configs:
-      - mode: 292
-        source: api-file-0
-        target: /etc/api/extra.conf
-        gid: "1000"
-    secrets:
-      - mode: 288
-        source: TLS_CERT
-        target: /run/tls/cert.pem
-        gid: "1000"
-    group_add:
-      - "1000"
-    depends_on:
-      api-init-warm:
-        condition: service_completed_successfully
-      db:
-        condition: service_healthy
-      seed:
-        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 536870912
+        reservations:
+          cpus: "0.25"
+          memory: 134217728
     healthcheck:
+      interval: 2s
+      timeout: 3s
+      start_period: 10s
       test:
         - CMD-SHELL
         - |-
@@ -63,28 +51,44 @@ services:
           if command -v bash >/dev/null 2>&1; then bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf "$$1" >&3 && head -n 1 <&3' _ "$$r" | grep -Eq '^HTTP/[0-9.]+ [23][0-9][0-9]'; exit $$?; fi
           echo 'readiness: cannot probe http://127.0.0.1:8080/healthz: the image has none of wget, curl, nc and bash' >&2
           exit 1
-      interval: 2s
-      timeout: 3s
-      start_period: 10s
       retries: 3
-    deploy:
-      resources:
-        limits:
-          cpus: "1.5"
-          memory: 536870912
-        reservations:
-          cpus: "0.25"
-          memory: 134217728
     restart: unless-stopped
-    labels:
-      io.github.blairham.compose-rigging.cluster: docker-1
-      io.github.blairham.compose-rigging.env: Dev.Shop
-      io.github.blairham.compose-rigging.owner: alice
-      io.github.blairham.compose-rigging.role: main
-      io.github.blairham.compose-rigging.service: api
-      io.github.blairham.compose-rigging.stack: shop
-  api-init-migrate:
     image: dev-shop-api
+    volumes:
+      - tmpfs:
+          size: 67108864
+        type: tmpfs
+        target: /tmp
+      - type: bind
+        source: /src/shop/config
+        target: /etc/api
+        read_only: true
+    group_add:
+      - "1000"
+    secrets:
+      - mode: 288
+        source: TLS_CERT
+        target: /run/tls/cert.pem
+        gid: "1000"
+    configs:
+      - mode: 292
+        source: api-file-0
+        target: /etc/api/extra.conf
+        gid: "1000"
+    ports:
+      - 127.0.0.1:18080:8080/tcp
+    command:
+      - serve
+      - --port
+      - "8080"
+    entrypoint:
+      - /bin/api
+  api-init-migrate:
+    depends_on:
+      db:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
     build:
       args:
         VERSION: "1.2"
@@ -96,79 +100,47 @@ services:
       context: /src/shop/api
       dockerfile: Containerfile
       target: release
+    labels:
+      io.github.blairham.compose-rigging.cluster: docker-1
+      io.github.blairham.compose-rigging.env: Dev.Shop
+      io.github.blairham.compose-rigging.owner: alice
+      io.github.blairham.compose-rigging.role: init
+      io.github.blairham.compose-rigging.service: api
+      io.github.blairham.compose-rigging.stack: shop
+    environment:
+      DB_PASSWORD: null
+      GREETING: costs $$5
+    restart: "no"
+    image: dev-shop-api
+    volumes:
+      - tmpfs:
+          size: 67108864
+        type: tmpfs
+        target: /tmp
+      - type: bind
+        source: /src/shop/config
+        target: /etc/api
+        read_only: true
+    group_add:
+      - "1000"
+    secrets:
+      - mode: 288
+        source: TLS_CERT
+        target: /run/tls/cert.pem
+        gid: "1000"
+    configs:
+      - mode: 292
+        source: api-file-0
+        target: /etc/api/extra.conf
+        gid: "1000"
     command:
       - /bin/sh
       - -c
       - api migrate && api check
-    environment:
-      DB_PASSWORD: null
-      GREETING: costs $$5
-    volumes:
-      - tmpfs:
-          size: 67108864
-        type: tmpfs
-        target: /tmp
-      - type: bind
-        source: /src/shop/config
-        target: /etc/api
-        read_only: true
-    configs:
-      - mode: 292
-        source: api-file-0
-        target: /etc/api/extra.conf
-        gid: "1000"
-    secrets:
-      - mode: 288
-        source: TLS_CERT
-        target: /run/tls/cert.pem
-        gid: "1000"
-    group_add:
-      - "1000"
-    depends_on:
-      db:
-        condition: service_healthy
-      seed:
-        condition: service_completed_successfully
-    restart: "no"
-    labels:
-      io.github.blairham.compose-rigging.cluster: docker-1
-      io.github.blairham.compose-rigging.env: Dev.Shop
-      io.github.blairham.compose-rigging.owner: alice
-      io.github.blairham.compose-rigging.role: init
-      io.github.blairham.compose-rigging.service: api
-      io.github.blairham.compose-rigging.stack: shop
   api-init-warm:
-    image: example.dev/warm:1
-    command:
-      - warm
-      - --all
-    environment:
-      LEVEL: "3"
-    volumes:
-      - tmpfs:
-          size: 67108864
-        type: tmpfs
-        target: /tmp
-      - type: bind
-        source: /src/shop/config
-        target: /etc/api
-        read_only: true
-    configs:
-      - mode: 292
-        source: api-file-0
-        target: /etc/api/extra.conf
-        gid: "1000"
-    secrets:
-      - mode: 288
-        source: TLS_CERT
-        target: /run/tls/cert.pem
-        gid: "1000"
-    group_add:
-      - "1000"
     depends_on:
       api-init-migrate:
         condition: service_completed_successfully
-    restart: "no"
     labels:
       io.github.blairham.compose-rigging.cluster: docker-1
       io.github.blairham.compose-rigging.env: Dev.Shop
@@ -176,17 +148,10 @@ services:
       io.github.blairham.compose-rigging.role: init
       io.github.blairham.compose-rigging.service: api
       io.github.blairham.compose-rigging.stack: shop
-  api-sidecar-proxy:
-    image: example.dev/proxy:1
-    command:
-      - proxy
-      - --to
-      - api:8080
     environment:
-      DB_PASSWORD: null
-      GREETING: costs $$5
-    ports:
-      - 127.0.0.1::9090/udp
+      LEVEL: "3"
+    restart: "no"
+    image: example.dev/warm:1
     volumes:
       - tmpfs:
           size: 67108864
@@ -196,6 +161,53 @@ services:
         source: /src/shop/config
         target: /etc/api
         read_only: true
+    group_add:
+      - "1000"
+    secrets:
+      - mode: 288
+        source: TLS_CERT
+        target: /run/tls/cert.pem
+        gid: "1000"
+    configs:
+      - mode: 292
+        source: api-file-0
+        target: /etc/api/extra.conf
+        gid: "1000"
+    command:
+      - warm
+      - --all
+  api-sidecar-proxy:
+    depends_on:
+      api-init-warm:
+        condition: service_completed_successfully
+    labels:
+      io.github.blairham.compose-rigging.cluster: docker-1
+      io.github.blairham.compose-rigging.env: Dev.Shop
+      io.github.blairham.compose-rigging.owner: alice
+      io.github.blairham.compose-rigging.role: sidecar
+      io.github.blairham.compose-rigging.service: api
+      io.github.blairham.compose-rigging.stack: shop
+    environment:
+      DB_PASSWORD: null
+      GREETING: costs $$5
+    restart: unless-stopped
+    image: example.dev/proxy:1
+    volumes:
+      - tmpfs:
+          size: 67108864
+        type: tmpfs
+        target: /tmp
+      - type: bind
+        source: /src/shop/config
+        target: /etc/api
+        read_only: true
+    group_add:
+      - "1000"
+    secrets:
+      - mode: 288
+        source: TLS_CERT
+        target: /run/tls/cert.pem
+        gid: "1000"
     configs:
       - mode: 292
         source: api-file-0
@@ -204,44 +216,13 @@ services:
       - source: api-sidecar-proxy-file-0
         target: /etc/proxy.conf
         gid: "1000"
-    secrets:
-      - mode: 288
-        source: TLS_CERT
-        target: /run/tls/cert.pem
-        gid: "1000"
-    group_add:
-      - "1000"
-    depends_on:
-      api-init-warm:
-        condition: service_completed_successfully
-    restart: unless-stopped
-    labels:
-      io.github.blairham.compose-rigging.cluster: docker-1
-      io.github.blairham.compose-rigging.env: Dev.Shop
-      io.github.blairham.compose-rigging.owner: alice
-      io.github.blairham.compose-rigging.role: sidecar
-      io.github.blairham.compose-rigging.service: api
-      io.github.blairham.compose-rigging.stack: shop
-  db:
-    image: example.dev/db:16
-    environment:
-      DB_PASSWORD: null
-      DB_USER: app
     ports:
-      - 127.0.0.1::5432/tcp
-    volumes:
-      - type: volume
-        source: data
-        target: /var/lib/db
-    healthcheck:
-      test:
-        - CMD
-        - db-ready
-        - --quiet
-      interval: 5s
-      timeout: 2s
-      retries: 10
-    restart: unless-stopped
+      - 127.0.0.1::9090/udp
+    command:
+      - proxy
+      - --to
+      - api:8080
+  db:
     labels:
       io.github.blairham.compose-rigging.cluster: docker-1
       io.github.blairham.compose-rigging.env: Dev.Shop
@@ -249,11 +230,26 @@ services:
       io.github.blairham.compose-rigging.role: main
       io.github.blairham.compose-rigging.service: db
       io.github.blairham.compose-rigging.stack: shop
+    environment:
+      DB_PASSWORD: null
+      DB_USER: app
+    healthcheck:
+      interval: 5s
+      timeout: 2s
+      test:
+        - CMD
+        - db-ready
+        - --quiet
+      retries: 10
+    restart: unless-stopped
+    image: example.dev/db:16
+    volumes:
+      - type: volume
+        source: data
+        target: /var/lib/db
+    ports:
+      - 127.0.0.1::5432/tcp
   seed:
-    image: example.dev/seed:1
-    command:
-      - seed
-    restart: "no"
     labels:
       io.github.blairham.compose-rigging.cluster: docker-1
       io.github.blairham.compose-rigging.env: Dev.Shop
@@ -261,14 +257,26 @@ services:
       io.github.blairham.compose-rigging.role: main
       io.github.blairham.compose-rigging.service: seed
       io.github.blairham.compose-rigging.stack: shop
+    restart: "no"
+    image: example.dev/seed:1
+    command:
+      - seed
   web:
-    image: example.dev/web:3
-    ports:
-      - 127.0.0.1::80/tcp
     depends_on:
       api:
         condition: service_healthy
+    labels:
+      io.github.blairham.compose-rigging.cluster: docker-1
+      io.github.blairham.compose-rigging.env: Dev.Shop
+      io.github.blairham.compose-rigging.owner: alice
+      io.github.blairham.compose-rigging.role: main
+      io.github.blairham.compose-rigging.service: web
+      io.github.blairham.compose-rigging.stack: shop
+    deploy:
+      replicas: 2
     healthcheck:
+      interval: 2s
+      timeout: 2s
       test:
         - CMD-SHELL
         - |-
@@ -280,19 +288,11 @@ services:
           if [ -z "$$found" ]; then echo 'readiness: cannot probe 127.0.0.1:80: the image has none of nc, bash, wget and curl' >&2; exit 1; fi
           echo 'readiness: nothing accepts connections on 127.0.0.1:80' >&2
           exit 1
-      interval: 2s
-      timeout: 2s
       retries: 3
-    deploy:
-      replicas: 2
     restart: unless-stopped
-    labels:
-      io.github.blairham.compose-rigging.cluster: docker-1
-      io.github.blairham.compose-rigging.env: Dev.Shop
-      io.github.blairham.compose-rigging.owner: alice
-      io.github.blairham.compose-rigging.role: main
-      io.github.blairham.compose-rigging.service: web
-      io.github.blairham.compose-rigging.stack: shop
+    image: example.dev/web:3
+    ports:
+      - 127.0.0.1::80/tcp
 networks:
   default:
     labels:
