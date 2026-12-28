@@ -9,8 +9,15 @@ The docker-compose engine for `github.com/blairham/stack-spec` stacks. It implem
 `engine.Engine` for docker sessions only (`engine.SessionDocker`): it renders a `stack.Stack` to a
 compose file and runs it with the `docker compose` CLI on the session's Docker endpoint, and
 reads status and acts on services through the same endpoint. Its driver registers as
-`docker-compose`; as a plugin it will be published at `stack/engine/docker-compose` once the
-engine plugin protocol exists. Module `github.com/blairham/compose-rigging`, Go 1.27.
+`docker-compose`. Module `github.com/blairham/compose-rigging`, Go 1.27.
+
+The plugin binary is its own module, `plugins/docker-compose` (stack-spec's `plugin/serve`,
+published at `stack/engine/docker-compose` by `publish-plugin.yml` on its `plugins/docker-compose/vX.Y.Z`
+release, and built to a local layout by the `Plugin artifacts` CI job on every change). It is where the
+process comes in: with no `env` option it fills the docker CLI's environment from its own, and reads
+secrets from it; the library still never reads the process. Its `go.mod` replaces the library with
+`../..`. `make build`/`make test` run in both modules; the `Real docker conformance` job runs the
+suite both in process and over the plugin protocol.
 
 **Pre-release.** The module is `v0`: breaking changes are allowed until `v1`.
 

@@ -26,10 +26,55 @@ jobs:
   ci:
     name: CI
     uses: blairham/.github/.github/workflows/go-ci.yml@10eff65943f5075034d18027d0ee45f82596aa44 # v0.0.10
+    with:
+      # The repository holds two Go modules (Makefile MODULES); `go build
+      # ./...` at the root reaches only the library.
+      build-command: make build
+      test-command: make test
 
   changes:
     name: Changes
     uses: blairham/.github/.github/workflows/go-changes.yml@10eff65943f5075034d18027d0ee45f82596aa44 # v0.0.10
+
+  # The plugin built and published exactly as publish-plugin.yml does, but to
+  # an OCI layout on the runner and signed with a throwaway dev key, so a
+  # plugin that would not publish is found before its release, not at it.
+  plugins:
+    name: Plugin artifacts
+    needs: changes
+    runs-on: ubuntu-latest
+    env:
+      PLUGIN_REGISTRY: github.com/blairham/plugin-registry/cmd/plugin-registry@v0.7.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.code == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: needs.changes.outputs.code == 'true'
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: true
+      - name: Build and publish the plugin to a local layout
+        if: needs.changes.outputs.code == 'true'
+        run: |
+          set -euo pipefail
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/config"
+          go run "$PLUGIN_REGISTRY" dev keygen
+          key="$XDG_CONFIG_HOME/blairham/dev-key.pem"
+          name=docker-compose
+          args=()
+          for arch in amd64 arm64; do
+            out="$RUNNER_TEMP/dist/linux-$arch/$name"
+            (cd "plugins/$name" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
+              go build -trimpath -ldflags='-s -w' -o "$out" .)
+            args+=("-binary=linux/$arch=$out")
+          done
+          go run "$PLUGIN_REGISTRY" publish -to="oci-layout://$RUNNER_TEMP/layout" \
+            -address="blairham/stack/engine/$name" -family=stack-engine -version=0.0.0 -protocol=1 \
+            -dev-key="$key" "${args[@]}" | tee "$RUNNER_TEMP/$name.log"
+          grep -q '^Published ' "$RUNNER_TEMP/$name.log"
 
   # stack-spec's engine suite against the runner's docker, through its unix
   # socket. It must pass, not skip.
@@ -58,3 +103,14 @@ jobs:
           docker compose version
           go test -race -count=1 -timeout 20m -run '^TestRealConformance$' -v . 2>&1 | tee "$RUNNER_TEMP/docker.log"
           grep -q '^--- PASS: TestRealConformance ' "$RUNNER_TEMP/docker.log"
+      # The same suite through the plugin binary a host downloads, dialed
+      # over the engine plugin protocol. It must pass, not skip.
+      - name: Run the conformance suite on docker over the plugin protocol
+        if: needs.changes.outputs.code == 'true'
+        working-directory: plugins/docker-compose
+        env:
+          COMPOSE_RIGGING_REAL_DOCKER: "1"
+        run: |
+          set -euo pipefail
+          go test -race -count=1 -timeout 20m -run '^TestRealConformanceOverTheWire$' -v . 2>&1 | tee "$RUNNER_TEMP/wire.log"
+          grep -q '^--- PASS: TestRealConformanceOverTheWire ' "$RUNNER_TEMP/wire.log"

@@ -58,6 +58,15 @@
     }
   ],
   "packages": {
-    ".": {}
+    ".": {
+      "exclude-paths": [
+        "plugins/docker-compose"
+      ]
+    },
+    "plugins/docker-compose": {
+      "component": "plugins/docker-compose",
+      "include-component-in-tag": true,
+      "tag-separator": "/"
+    }
   }
 }

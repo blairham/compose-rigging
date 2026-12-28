@@ -15,7 +15,12 @@ host through this one.
 > **Status: pre-release.** Until `v1`, breaking changes are allowed.
 
 - **Engine name:** `docker-compose`, the name a backend's `engine:` uses.
-- **Plugin address:** `stack/engine/docker-compose`, once the engine plugin protocol exists.
+- **Plugin address:** `blairham/stack/engine/docker-compose` (`ghcr.io`), stack-spec's engine plugin
+  protocol (family `stack-engine`, protocol 1), signed keyless at `plugins/docker-compose/vX.Y.Z`.
+  A host such as kind-compose downloads it when a backend says `engine: docker-compose`. As a plugin
+  it runs with the host's environment: with no `env` option the docker CLI gets the host's `PATH`,
+  `HOME`, `DOCKER_CONFIG`, `TMPDIR`, proxy and certificate variables, and a secret's value is read
+  from the variable `render.SecretVariable` names.
 - **Sessions:** docker only (`engine.SessionDocker`). The session's endpoint and TLS material are
   the engine's only way to the daemon; it never reads `DOCKER_HOST` or a Docker context.
 
@@ -109,7 +114,6 @@ compose, with every departure from Kubernetes, is in [the mapping](docs/architec
 
 ### Known gaps
 
-- The engine plugin protocol does not exist yet, so the engine is used as a Go library only.
 - `Up` after any change to the stack recreates every service, not only the ones that changed.
 - HTTP and TCP readiness need `/bin/sh` and one of `wget`, `curl`, `nc` or `bash` in the image,
   and an unhealthy replica still receives traffic.
