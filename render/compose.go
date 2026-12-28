@@ -36,6 +36,7 @@ type cService struct {
 	Deploy      *cDeploy           `yaml:"deploy,omitempty"`
 	Healthcheck *cHealth           `yaml:"healthcheck,omitempty"`
 	Restart     string             `yaml:"restart,omitempty"`
+	NetworkMode string             `yaml:"network_mode,omitempty"`
 	Image       string             `yaml:"image,omitempty"`
 	Volumes     []cMount           `yaml:"volumes,omitempty"`
 	GroupAdd    []string           `yaml:"group_add,omitempty"`

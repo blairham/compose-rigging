@@ -312,7 +312,7 @@ project; `docker ps -a --filter label=io.github.blairham.compose-rigging.env` li
 
 ## Next
 
-- [Options and the compose block](reference/options.md): every engine option, init steps,
-  sidecars, files and `fsGroup`.
+- [Options and the compose block](reference/options.md): every engine option, and the compose
+  block's deprecated init steps, sidecars, files and `fsGroup`.
 - [The mapping](architecture/mapping.md): how each field renders, and every departure from
   Kubernetes.

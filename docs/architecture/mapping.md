@@ -25,15 +25,22 @@ The [options reference](../reference/options.md#the-compose-block) has the `comp
   `service_completed_successfully`. They default to the service's image and environment. They
   run once for the service, not once per replica, and restarting the service does not run them
   again.
-- **Sidecars** are compose services of their own. They share the service's named and bind volumes,
-  files and secrets, but not its network (they reach it by name, not `localhost`) or its scratch
-  volumes, and their replicas are not paired with the service's.
+- **Sidecars** are compose services of their own in the service's network namespace
+  (`network_mode: service:<name>`), so the service and its sidecars reach each other on
+  `localhost`. A sidecar's ports are published on the service, and one the service also uses is
+  an error. They share the service's named and bind volumes, files and secrets, but not its
+  scratch volumes. A network namespace belongs to one container, so a service with sidecars runs
+  one replica (`*render.SidecarReplicasError` at render and from `Scale`), and restarting or
+  killing the service restarts its sidecars, which would otherwise keep the old container's
+  namespace. A sidecar with readiness holds the service's readiness back until it is healthy.
+- **Files** are compose configs, and **shell-string commands** run through `/bin/sh -c`.
 - **Readiness** is a healthcheck. An HTTP or TCP probe runs inside the container through
   `/bin/sh` with whichever of `wget`, `curl`, `nc` and `bash` the image has, and fails with a
   message naming them when it has none. An unhealthy replica still receives traffic.
 - A `started` dependency on a service that has readiness waits for it to be **healthy**.
 - **Resource requests** are reservations, which docker neither enforces nor places containers by.
-- An **fsGroup** does not change who owns a volume.
+- **fsGroup** is refused: docker cannot give a group ownership of a volume, so the engine does not
+  offer `fs-group`. The deprecated `compose.fsGroup` adds the group without changing ownership.
 - **Kill** sends `SIGKILL`, then starts the replicas again: docker treats a killed container as
   stopped on purpose and would not restart it.
 - **Restart** restarts the service's containers; its init steps do not run again.

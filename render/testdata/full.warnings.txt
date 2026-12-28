@@ -1,10 +1,10 @@
+services.api.compose.fsGroup: is deprecated and will be removed in the next release: move it to services.api.fsGroup
 services.api.compose.fsGroup: does not change who owns the service's volumes: on Docker the service's processes join the group, and its secret and file mounts are given to it
 services.api.readiness.http: compose has no HTTP probe: the healthcheck runs inside the container through /bin/sh with the first of wget, curl, nc and bash the image has, and fails naming them when it has none
 services.api.resources.cpuRequest: a single Docker host has no CPU request: it is rendered as deploy.resources.reservations.cpus, which docker neither enforces nor places containers by
 services.api.resources.memoryRequest: rendered as a memory reservation: a soft limit docker applies under memory pressure, not a request it places containers by
 services.api.dependsOn.db: condition "started" waits for "db" to be healthy, not only started: compose orders by a dependency's healthcheck when it has one
-services.api.compose.init[0]: volumes[0] (/tmp) is scratch storage, which compose cannot share between containers: this one mounts its own
-services.api.compose.init[1]: volumes[0] (/tmp) is scratch storage, which compose cannot share between containers: this one mounts its own
-services.api.compose.sidecars[0]: a compose sidecar is a container of its own: it does not share the service's network, so it reaches the service as "api", not localhost
-services.api.compose.sidecars[0]: volumes[0] (/tmp) is scratch storage, which compose cannot share between containers: this one mounts its own
+services.api.init[0]: volumes[0] (/tmp) is scratch storage, which compose cannot share between containers: this one mounts its own
+services.api.init[1]: volumes[0] (/tmp) is scratch storage, which compose cannot share between containers: this one mounts its own
+services.api.sidecars[0]: volumes[0] (/tmp) is scratch storage, which compose cannot share between containers: this one mounts its own
 services.web.readiness.tcp: compose has no TCP probe: the healthcheck runs inside the container through /bin/sh with nc, bash, wget or curl, and fails naming them when the image has none

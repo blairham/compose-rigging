@@ -73,6 +73,22 @@ func serviceStatus(p *project, name string, ms render.MetaService) engine.Servic
 			waiting = append(waiting, fmt.Sprintf("container %s is %s", ct.Name, describeState(ct)))
 		}
 	}
+	// A service with sidecars is ready once they run and, those with a
+	// healthcheck, are healthy.
+	sidecarsReady := true
+	for _, ct := range p.of(name, render.RoleSidecar) {
+		switch {
+		case ct.State == stateExited || ct.State == stateRestarting || ct.State == stateDead:
+			sidecarsReady = false
+			failed = append(failed, fmt.Sprintf("sidecar %s is %s after exiting with status %d", ct.Name, ct.State, ct.ExitCode))
+		case ct.State != stateRunning || (ct.Health != "" && ct.Health != healthHealthy):
+			sidecarsReady = false
+			waiting = append(waiting, fmt.Sprintf("sidecar %s is %s", ct.Name, describeState(ct)))
+		}
+	}
+	if !sidecarsReady && st.Ready == st.Replicas && st.Ready > 0 {
+		st.Ready--
+	}
 	switch {
 	case ms.Job:
 		jobStatus(&st, mains)

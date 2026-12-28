@@ -563,4 +563,62 @@ func TestScaleRefusesPinnedHostPort(t *testing.T) {
 	}
 }
 
+// TestSidecarOperations: a service with a sidecar counts as ready only with
+// its sidecar healthy, refuses a second replica, and restarts its sidecar
+// after a restart or a kill, since the sidecar lives in its network
+// namespace.
+func TestSidecarOperations(t *testing.T) {
+	s := decode(t, webStack+"    sidecars: [{ name: proxy, readiness: { exec: [check] } }]\n")
+	base := stateLabels(t, s)
+	svc := engine.ServiceRef{Env: ref, Service: "web"}
+	inspect := func(sidecarHealth string) string {
+		return inspectJSON(base,
+			ctr{service: "web", role: "main", state: "running", health: "healthy", number: 1},
+			ctr{service: "web", role: "sidecar", state: "running", health: sidecarHealth, number: 1},
+		)
+	}
+
+	f := newFake(t, running(inspect("starting"), 2)...)
+	st, err := f.eng.Status(t.Context(), tcpSession, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Services[0]; got.State != engine.StateRunning || got.Ready != 0 ||
+		!strings.Contains(got.Message, "sidecar") {
+		t.Errorf("status with an unhealthy sidecar = %+v, want running, not ready, naming the sidecar", got)
+	}
+	var se *render.SidecarReplicasError
+	if err := f.eng.Scale(t.Context(), tcpSession, svc, 2); !errors.As(err, &se) {
+		t.Errorf("Scale to 2 with a sidecar = %v, want a *render.SidecarReplicasError", err)
+	}
+
+	f = newFake(t, append(running(inspect("healthy"), 2),
+		fakedocker.Rule{Match: []string{"compose", "restart", "web-sidecar-proxy"}},
+		fakedocker.Rule{Match: []string{"compose", "restart", "web"}},
+		fakedocker.Rule{Match: []string{"kill", "--signal", "KILL", "id0"}},
+		fakedocker.Rule{Match: []string{"start", "id0"}},
+	)...)
+	if st, err := f.eng.Status(t.Context(), tcpSession, ref); err != nil || st.Services[0].State != engine.StateReady {
+		t.Errorf("status with a healthy sidecar = %+v, %v; want ready", st, err)
+	}
+	if err := f.eng.Restart(t.Context(), tcpSession, svc); err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+	if _, ok := f.called(t, "compose", "restart", "web-sidecar-proxy"); !ok {
+		t.Errorf("Restart did not restart the sidecar")
+	}
+	if err := f.eng.Kill(t.Context(), tcpSession, svc, engine.KillOptions{}); err != nil {
+		t.Fatalf("Kill: %v", err)
+	}
+	n := 0
+	for _, c := range f.calls(t) {
+		if slices.Contains(c.Args, "web-sidecar-proxy") && slices.Contains(c.Args, "restart") {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Errorf("the sidecar was restarted %d times after a restart and a kill, want 2", n)
+	}
+}
+
 func yamlUnmarshal(data []byte, out any) error { return yaml.Unmarshal(data, out) }

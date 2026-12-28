@@ -51,6 +51,19 @@ func (e *HostPortError) Error() string {
 		e.Service, e.Host, e.Replicas)
 }
 
+// SidecarReplicasError is a service with sidecars asked to run more than
+// one replica. A sidecar joins one container's network namespace, so
+// compose cannot give each replica its own sidecars.
+type SidecarReplicasError struct {
+	Service  string
+	Replicas int
+}
+
+func (e *SidecarReplicasError) Error() string {
+	return fmt.Sprintf("service %q has sidecars and asks for %d replicas: a compose sidecar joins one "+
+		"container's network, so a service with sidecars runs one replica", e.Service, e.Replicas)
+}
+
 // SecretError is a secret whose value the render's environment does not
 // hold. Rendering refuses it rather than start a container without its
 // credentials.

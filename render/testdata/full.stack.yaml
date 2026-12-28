@@ -47,26 +47,29 @@ services:
     dependsOn:
       db: {condition: started}
       seed: {condition: completed}
+    files:
+      - {path: /etc/api/extra.conf, content: "mode=fast\n", mode: 0o444}
+    init:
+      - name: migrate
+        command: "api migrate && api check"
+      - name: warm
+        image: example.dev/warm:1
+        command: [warm, --all]
+        ownEnvironment: true
+        environment: {LEVEL: "3"}
+    sidecars:
+      - name: proxy
+        image: example.dev/proxy:1
+        command: "proxy --to 127.0.0.1:8080"
+        ports:
+          - {container: 9090, protocol: udp}
+        readiness:
+          exec: [proxy, --check]
+        resources: {memoryLimit: 64Mi}
+        files:
+          - {path: /etc/proxy.conf, content: "upstream api"}
     compose:
       fsGroup: 1000
-      files:
-        - {path: /etc/api/extra.conf, content: "mode=fast\n", mode: 0o444}
-      init:
-        - name: migrate
-          command: "api migrate && api check"
-        - name: warm
-          image: example.dev/warm:1
-          command: [warm, --all]
-          ownEnvironment: true
-          environment: {LEVEL: "3"}
-      sidecars:
-        - name: proxy
-          image: example.dev/proxy:1
-          command: [proxy, --to, "api:8080"]
-          ports:
-            - {container: 9090, protocol: udp}
-          files:
-            - {path: /etc/proxy.conf, content: "upstream api"}
   seed:
     image: example.dev/seed:1
     command: [seed]

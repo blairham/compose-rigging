@@ -42,6 +42,29 @@ var modelFields = map[string]disposition{
 	"Service.Command":     warned,  // an empty list
 	"Service.Ports":       refused, // a pinned host port with replicas
 	"Service.Volumes":     warned,  // scratch volumes are not shared with init steps and sidecars
+	"Service.FSGroup":     refused, // compose cannot give volumes to a group
+	"Service.Files":       mapped,  // compose configs
+	"Service.Init":        warned,  // scratch volumes are their own
+	"Service.Sidecars":    refused, // with more than one replica, or a port the service takes
+
+	"Command.Shell": mapped,
+	"Command.Args":  warned, // an empty list
+
+	"File.Mode":    mapped,
+	"File.Path":    mapped,
+	"File.Content": mapped,
+	"File.Source":  refused, // unread: stack.Load reads it into Content
+
+	"Container.Environment":    mapped,
+	"Container.Readiness":      warned, // as the service's
+	"Container.Resources":      warned, // as the service's
+	"Container.Entrypoint":     warned,
+	"Container.Command":        warned,
+	"Container.Name":           refused, // a compose service name the stack uses
+	"Container.Image":          mapped,
+	"Container.Ports":          refused, // a port the service takes
+	"Container.Files":          mapped,
+	"Container.OwnEnvironment": mapped,
 
 	"Build.Args":       mapped,
 	"Build.Context":    refused, // needs the project directory

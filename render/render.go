@@ -209,7 +209,8 @@ func (r *renderer) service(name string, svc stack.Service) {
 	main.Entrypoint = r.argv(p+".entrypoint", svc.Entrypoint)
 	main.Command = r.argv(p+".command", svc.Command)
 	main.Environment = r.environment(name, svc)
-	targets := r.mounts(name, svc, blk, main)
+	ex := r.extrasOf(name, svc, blk)
+	targets := r.mounts(name, svc, ex, main)
 	replicas := 1
 	if svc.Replicas != nil {
 		replicas = *svc.Replicas
@@ -225,11 +226,12 @@ func (r *renderer) service(name string, svc stack.Service) {
 	for _, port := range svc.Ports {
 		meta.Ports = append(meta.Ports, metaPort(port))
 	}
-	meta.Init = r.inits(name, svc, blk, main, targets)
+	seen := map[string]bool{}
+	meta.Init = r.inits(name, svc, ex, main, targets, seen)
 	if n := len(meta.Init); n > 0 {
 		main.DependsOn = setDep(main.DependsOn, meta.Init[n-1], condCompleted)
 	}
-	meta.Sidecars = r.sidecars(name, svc, blk, main, meta.Init, targets)
+	meta.Sidecars = r.sidecars(name, svc, ex, main, targets, seen)
 	r.f.Services[name] = main
 	r.f.Meta.Services[name] = meta
 }
@@ -280,11 +282,14 @@ func (r *renderer) image(name string, svc stack.Service, out *cService) bool {
 	return true
 }
 
-// argv renders an entrypoint or command. An empty list cannot clear the
-// image's own in compose, so it keeps it.
-func (r *renderer) argv(path string, args []string) []string {
+// argv renders an entrypoint or command: a shell string runs through
+// /bin/sh -c. An empty list cannot clear the image's own in compose, so it
+// keeps it.
+func (r *renderer) argv(path string, c *stack.Command) []string {
+	args := c.Argv()
 	if args != nil && len(args) == 0 {
 		r.warnf(path, "an empty list keeps the image's own: compose cannot clear it")
+		return nil
 	}
 	return args
 }

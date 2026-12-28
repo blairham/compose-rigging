@@ -343,7 +343,6 @@ services:
   web:
     image: example.dev/web:1
     command: []
-    replicas: 2
     compose:
       sidecars:
         - { name: log, image: example.dev/log:1 }
@@ -352,12 +351,117 @@ services:
 	for _, w := range out.Warnings {
 		paths = append(paths, w.Path)
 	}
-	for _, want := range []string{"services.web.command", "services.web.compose.sidecars[0]"} {
+	for _, want := range []string{"services.web.command", "services.web.compose.sidecars"} {
 		if !slices.Contains(paths, want) {
 			t.Errorf("no warning at %s; got %v", want, out.Warnings)
 		}
 	}
-	if n := strings.Count(strings.Join(paths, " "), "sidecars[0]"); n != 2 {
-		t.Errorf("want the network and the pairing warnings for the sidecar, got %d: %v", n, out.Warnings)
+}
+
+// TestDeprecatedBlockForms: the compose block's files, init, sidecars and
+// fsGroup still render, each with a warning naming where it moves, and
+// setting one in both places is an error.
+func TestDeprecatedBlockForms(t *testing.T) {
+	out := renderOK(t, `
+services:
+  web:
+    image: example.dev/web:1
+    compose:
+      fsGroup: 1000
+      files: [{ path: /etc/a, content: x }]
+      init: [{ name: migrate, command: "migrate up" }]
+      sidecars: [{ name: proxy, image: example.dev/proxy:1 }]
+`)
+	var got []string
+	for _, w := range out.Warnings {
+		if strings.Contains(w.Message, "deprecated") {
+			got = append(got, w.String())
+		}
+	}
+	want := []string{
+		"services.web.compose.files: is deprecated and will be removed in the next release: move it to services.web.files",
+		"services.web.compose.init: is deprecated and will be removed in the next release: move it to services.web.init",
+		"services.web.compose.sidecars: is deprecated and will be removed in the next release: move it to services.web.sidecars",
+		"services.web.compose.fsGroup: is deprecated and will be removed in the next release: move it to services.web.fsGroup",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("deprecation warnings =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	web := service(t, out.File, "web")
+	if web["group_add"] == nil {
+		t.Errorf("the deprecated fsGroup no longer adds the group: %v", web)
+	}
+	if service(t, out.File, "web-sidecar-proxy")["network_mode"] != "service:web" {
+		t.Errorf("a deprecated-form sidecar is not on the service's network")
+	}
+
+	_, err := render.Render(input(decode(t, `
+services:
+  web:
+    image: example.dev/web:1
+    init: [{ name: a, command: "true" }]
+    compose:
+      init: [{ name: b, command: "true" }]
+`)))
+	if err == nil ||
+		!strings.Contains(err.Error(), "services.web.compose.init: is set both here and as services.web.init") {
+		t.Errorf("both forms = %v, want an error naming both", err)
+	}
+}
+
+// TestSidecarsShareTheNetwork: a sidecar joins its service's network
+// namespace, so its ports are published on the service, a port the service
+// also uses is an error, and a service with sidecars runs one replica.
+func TestSidecarsShareTheNetwork(t *testing.T) {
+	out := renderOK(t, `
+services:
+  web:
+    image: example.dev/web:1
+    ports: [8080]
+    sidecars:
+      - { name: proxy, image: example.dev/proxy:1, ports: [9090] }
+`)
+	side := service(t, out.File, "web-sidecar-proxy")
+	if side["network_mode"] != "service:web" || side["ports"] != nil {
+		t.Errorf("sidecar = %v, want network_mode service:web and no ports of its own", side)
+	}
+	if got := strs(
+		service(t, out.File, "web")["ports"],
+	); !slices.Equal(
+		got,
+		[]string{"127.0.0.1::8080/tcp", "127.0.0.1::9090/tcp"},
+	) {
+		t.Errorf("service ports = %q, want its own and the sidecar's", got)
+	}
+
+	for name, tc := range map[string]struct{ src, want string }{
+		"replicas": {
+			src:  "services:\n  web:\n    image: x\n    replicas: 2\n    sidecars: [{ name: s }]\n",
+			want: `service "web" has sidecars and asks for 2 replicas`,
+		},
+		"model fsGroup": {
+			src:  "services:\n  web:\n    image: x\n    fsGroup: 1000\n",
+			want: "services.web.fsGroup: compose cannot give a group ownership of a service's volumes",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := render.Render(input(decode(t, tc.src)))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Render = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestShellStringCommand: the model's shell-string command and entrypoint
+// run through /bin/sh -c.
+func TestShellStringCommand(t *testing.T) {
+	out := renderOK(t, "services:\n  web:\n    image: x\n    entrypoint: \"exec web\"\n    command: \"a && b\"\n")
+	web := service(t, out.File, "web")
+	if got := strs(web["command"]); !slices.Equal(got, []string{"/bin/sh", "-c", "a && b"}) {
+		t.Errorf("command = %q", got)
+	}
+	if got := strs(web["entrypoint"]); !slices.Equal(got, []string{"/bin/sh", "-c", "exec web"}) {
+		t.Errorf("entrypoint = %q", got)
 	}
 }

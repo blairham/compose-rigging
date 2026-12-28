@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/blairham/stack-spec/engine"
 	"github.com/blairham/stack-spec/stack"
 )
 
@@ -82,13 +83,18 @@ func (r *renderer) secretValue(service, name string, ref stack.SecretRef, variab
 
 // mounts renders a service's volumes, files and secret files, and returns
 // the container paths they take, each with the stack path that took it.
-func (r *renderer) mounts(name string, svc stack.Service, blk ServiceBlock, main *cService) map[string]string {
+func (r *renderer) mounts(name string, svc stack.Service, ex extras, main *cService) map[string]string {
 	p := "services." + name
 	targets := map[string]string{}
 	var gid string
-	if g := blk.FSGroup; g != nil {
+	switch g := ex.fsGroup; {
+	case g == nil:
+	case !ex.fsGroupBlock:
+		r.errorf(ex.fsGroupPath, "compose cannot give a group ownership of a service's volumes: "+
+			"this engine does not offer %s", engine.FeatureFSGroup)
+	default:
 		if *g < 0 {
-			r.errorf(p+".compose.fsGroup", "must be a group ID, 0 or more")
+			r.errorf(ex.fsGroupPath, "must be a group ID, 0 or more")
 		}
 		gid = strconv.Itoa(*g)
 		main.GroupAdd = []string{gid}
@@ -101,10 +107,10 @@ func (r *renderer) mounts(name string, svc stack.Service, blk ServiceBlock, main
 		}
 	}
 	if gid != "" && slices.ContainsFunc(svc.Volumes, func(v stack.Volume) bool { return v.Type != stack.VolumeTemp }) {
-		r.warnf(p+".compose.fsGroup", "does not change who owns the service's volumes: on Docker the service's "+
+		r.warnf(ex.fsGroupPath, "does not change who owns the service's volumes: on Docker the service's "+
 			"processes join the group, and its secret and file mounts are given to it")
 	}
-	main.Configs = r.files(name, p+".compose.files", blk.Files, gid, targets)
+	main.Configs = r.files(name, ex.filesPath, ex.files, gid, targets)
 	for _, k := range slices.Sorted(maps.Keys(svc.Secrets)) {
 		ref := svc.Secrets[k]
 		if ref.File == "" {
@@ -170,11 +176,15 @@ func (r *renderer) volume(p string, v stack.Volume) (cMount, bool) {
 
 // files renders files written into one container as compose configs, named
 // after the compose service that first writes them.
-func (r *renderer) files(owner, p string, files []File, gid string, targets map[string]string) []cFileRef {
+func (r *renderer) files(owner, p string, files []stack.File, gid string, targets map[string]string) []cFileRef {
 	out := make([]cFileRef, 0, len(files))
 	for i, f := range files {
 		fp := fmt.Sprintf("%s[%d]", p, i)
 		r.claim(targets, f.Path, fp+".path")
+		if f.Source != "" {
+			r.errorf(fp+".source", "was not read: load the stack with stack.Load, which reads a source into content")
+			continue
+		}
 		if f.Mode != nil && (*f.Mode < 0 || *f.Mode > 0o777) {
 			r.errorf(fp+".mode", "must be permission bits between 0 and 0777")
 		}
@@ -201,7 +211,7 @@ func (r *renderer) scratchWarnings(p string, svc stack.Service) {
 
 // container checks an init step or sidecar, reporting whether it can be
 // rendered as compose service cname.
-func (r *renderer) container(p string, c Container, seen map[string]bool, cname string) bool {
+func (r *renderer) container(p string, c stack.Container, seen map[string]bool, cname string) bool {
 	ok := true
 	if !isDNSLabel(c.Name) {
 		r.errorf(p+".name", "%q is not a valid name: lowercase letters, digits and '-', at most 63", c.Name)
@@ -228,7 +238,7 @@ func (r *renderer) container(p string, c Container, seen map[string]bool, cname 
 // environment and mounts unless it says otherwise.
 func (r *renderer) extra(
 	name, role, cname, p string,
-	c Container,
+	c stack.Container,
 	main *cService,
 	targets map[string]string,
 ) *cService {
@@ -236,7 +246,11 @@ func (r *renderer) extra(
 	if c.Image == "" {
 		x.Image, x.Build = main.Image, main.Build
 	}
-	x.Entrypoint, x.Command = c.Entrypoint, c.Command.Argv()
+	x.Entrypoint = r.argv(p+".entrypoint", c.Entrypoint)
+	x.Command = r.argv(p+".command", c.Command)
+	if c.Resources != nil {
+		x.Deploy = r.deploy(p, stack.Service{Resources: c.Resources})
+	}
 	env := map[string]*string{}
 	if !c.OwnEnvironment {
 		env = maps.Clone(main.Environment)
@@ -264,14 +278,14 @@ func (r *renderer) extra(
 func (r *renderer) inits(
 	name string,
 	svc stack.Service,
-	blk ServiceBlock,
+	ex extras,
 	main *cService,
 	targets map[string]string,
+	seen map[string]bool,
 ) []string {
 	var out []string
-	seen := map[string]bool{}
-	for i, c := range blk.Init {
-		p := fmt.Sprintf("services.%s.compose.init[%d]", name, i)
+	for i, c := range ex.init {
+		p := fmt.Sprintf("%s[%d]", ex.initPath, i)
 		cname := name + "-init-" + c.Name
 		if !r.container(p, c, seen, cname) {
 			continue
@@ -293,46 +307,57 @@ func (r *renderer) inits(
 	return out
 }
 
-// sidecars renders a service's sidecars as services of their own that share
-// its mounts, and returns their names.
+// sidecars renders a service's sidecars as services of their own in the
+// service's network namespace (network_mode: service:<name>), so each
+// reaches the service on localhost and the reverse, and returns their
+// names. Their ports are published on the service, whose namespace they
+// listen in. A network namespace belongs to one container, so a service
+// with sidecars runs one replica.
 func (r *renderer) sidecars(
-	name string, svc stack.Service, blk ServiceBlock, main *cService, inits []string, targets map[string]string,
+	name string, svc stack.Service, ex extras, main *cService, targets map[string]string, seen map[string]bool,
 ) []string {
 	var out []string
-	seen := map[string]bool{}
-	replicas := 1
-	if svc.Replicas != nil {
-		replicas = *svc.Replicas
+	if len(ex.sidecars) > 0 && svc.Replicas != nil && *svc.Replicas > 1 {
+		r.errs = append(r.errs, &SidecarReplicasError{Service: name, Replicas: *svc.Replicas})
 	}
-	for i, c := range blk.Sidecars {
-		p := fmt.Sprintf("services.%s.compose.sidecars[%d]", name, i)
+	taken := map[string]string{}
+	for i, port := range svc.Ports {
+		taken[portKey(port)] = fmt.Sprintf("services.%s.ports[%d]", name, i)
+	}
+	for i, c := range ex.sidecars {
+		p := fmt.Sprintf("%s[%d]", ex.sidecarsPath, i)
 		cname := name + "-sidecar-" + c.Name
 		if !r.container(p, c, seen, cname) {
 			continue
 		}
 		x := r.extra(name, RoleSidecar, cname, p, c, main, targets)
 		x.Restart = main.Restart
-		x.Ports = r.ports(cname, p+".ports", c.Ports, replicas)
+		x.NetworkMode = "service:" + name
+		x.DependsOn = setDep(nil, name, condStarted)
 		for j, port := range c.Ports {
-			if port.Protocol != "" && port.Protocol != stack.TCP && port.Protocol != stack.UDP {
-				r.errorf(fmt.Sprintf("%s.ports[%d].protocol", p, j), "unknown protocol %q", port.Protocol)
+			pp := fmt.Sprintf("%s.ports[%d]", p, j)
+			if prev, dup := taken[portKey(port)]; dup {
+				r.errorf(pp, "port %s is already taken by %s, which shares this network", portKey(port), prev)
+				continue
 			}
+			taken[portKey(port)] = pp
+			main.Ports = append(main.Ports, r.ports(name, pp, []stack.Port{port}, 1)...)
 		}
-		if svc.Replicas != nil {
-			x.Deploy = &cDeploy{Replicas: svc.Replicas}
-		}
-		if len(inits) > 0 {
-			x.DependsOn = setDep(nil, inits[len(inits)-1], condCompleted)
-		}
-		r.warnf(p, "a compose sidecar is a container of its own: it does not share the service's network, "+
-			"so it reaches the service as %q, not localhost", name)
-		if replicas > 1 {
-			r.warnf(p, "runs %d replicas, as many as the service, but compose does not pair each with one "+
-				"of the service's replicas", replicas)
+		if rd := c.Readiness; rd != nil {
+			x.Healthcheck = healthcheck(rd, c.Ports)
+			r.probeWarning(p, rd)
 		}
 		r.scratchWarnings(p, svc)
 		r.f.Services[cname] = x
 		out = append(out, cname)
 	}
 	return out
+}
+
+func portKey(p stack.Port) string {
+	proto := p.Protocol
+	if proto == "" {
+		proto = stack.TCP
+	}
+	return fmt.Sprintf("%d/%s", p.Container, proto)
 }
