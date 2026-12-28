@@ -1,0 +1,46 @@
+name: Bug report
+description: Something compose-rigging got wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **If compose-rigging wrote a secret's value into a
+        compose file, an error, an event or its output, or reached a Docker
+        endpoint it was not given, that is a security issue** -- report it
+        privately through Security → Report a vulnerability, not here.
+
+        Stack files can name hosts, registries and paths. Paste only what
+        reproduces the problem, and redact anything private.
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: "The compose-rigging and stack-spec versions in your go.mod, `go version` and `docker compose version`."
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - rendering a stack to a compose file
+        - up, down or status
+        - scale, restart, kill, logs or exec
+        - readiness and ordering
+        - something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: The call you made and a minimal stack file that shows it.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output
+      description: The error, the rendered compose file or log output. Redact anything private.
+      render: shell
