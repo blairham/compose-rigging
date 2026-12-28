@@ -241,6 +241,10 @@ func TestDriver(t *testing.T) {
 	if got := reg.Names(); !slices.Equal(got, []string{"docker-compose"}) {
 		t.Errorf("registered as %v", got)
 	}
+	kinded, ok := composerigging.Driver().(interface{ Sessions() []engine.SessionKind })
+	if !ok || !slices.Equal(kinded.Sessions(), []engine.SessionKind{engine.SessionDocker}) {
+		t.Errorf("the driver does not say, before opening, that it runs on docker sessions only")
+	}
 	if _, err := reg.Open(composerigging.Name, "nope"); err == nil {
 		t.Errorf("Open with a string as options succeeded")
 	}
