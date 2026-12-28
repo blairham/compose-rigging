@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.0](https://github.com/blairham/compose-rigging/compare/plugins/docker-compose/v0.0.1...plugins/docker-compose/v0.1.0) (2026-12-28)
+
+
+### Added
+
+* honor the model's files, init, sidecars and shell commands; deprecate the compose block forms ([#22](https://github.com/blairham/compose-rigging/issues/22)) ([4343e8d](https://github.com/blairham/compose-rigging/commit/4343e8dee1dc8f4b44b98906f28a3b3e2a5936f8))
+
 ## [0.0.1](https://github.com/blairham/compose-rigging/compare/plugins/docker-compose/v0.0.0...plugins/docker-compose/v0.0.1) (2026-12-28)
 
 
