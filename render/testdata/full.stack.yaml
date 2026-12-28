@@ -1,0 +1,81 @@
+name: shop
+compose:
+  secrets:
+    db: {env: DATABASE_PASSWORD}
+services:
+  db:
+    image: example.dev/db:16
+    environment:
+      DB_USER: app
+    secrets:
+      DB_PASSWORD: {ref: db}
+    ports:
+      - {name: sql, container: 5432}
+    volumes:
+      - {type: volume, source: data, target: /var/lib/db}
+    readiness:
+      exec: [db-ready, --quiet]
+      interval: 5s
+      retries: 10
+  api:
+    build:
+      context: api
+      dockerfile: Containerfile
+      target: release
+      args: {VERSION: "1.2"}
+    entrypoint: [/bin/api]
+    command: [serve, --port, "8080"]
+    environment:
+      GREETING: "costs $5"
+    secrets:
+      DB_PASSWORD: {ref: db}
+      tls: {ref: tls, key: cert, file: /run/tls/cert.pem, mode: 0o440}
+    ports:
+      - {name: http, container: 8080, host: 18080}
+    volumes:
+      - {type: tmpfs, target: /tmp, tmpfs: {size: 64Mi}}
+      - {type: bind, source: config, target: /etc/api, readOnly: true}
+    readiness:
+      http: {port: http, path: /healthz}
+      timeout: 3s
+      startPeriod: 10s
+    resources:
+      cpuRequest: 250m
+      cpuLimit: "1.5"
+      memoryRequest: 128Mi
+      memoryLimit: 512Mi
+    dependsOn:
+      db: {condition: started}
+      seed: {condition: completed}
+    compose:
+      fsGroup: 1000
+      files:
+        - {path: /etc/api/extra.conf, content: "mode=fast\n", mode: 0o444}
+      init:
+        - name: migrate
+          command: "api migrate && api check"
+        - name: warm
+          image: example.dev/warm:1
+          command: [warm, --all]
+          ownEnvironment: true
+          environment: {LEVEL: "3"}
+      sidecars:
+        - name: proxy
+          image: example.dev/proxy:1
+          command: [proxy, --to, "api:8080"]
+          ports:
+            - {container: 9090, protocol: udp}
+          files:
+            - {path: /etc/proxy.conf, content: "upstream api"}
+  seed:
+    image: example.dev/seed:1
+    command: [seed]
+  web:
+    image: example.dev/web:3
+    replicas: 2
+    ports:
+      - 80
+    readiness:
+      tcp: {port: 80}
+    dependsOn:
+      api: {condition: ready}
