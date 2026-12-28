@@ -126,6 +126,11 @@ type driver struct{}
 func (driver) Name() string { return Name }
 func (driver) Options() any { return &Options{} }
 
+// Sessions reports, before an engine is opened, that the engine runs on
+// docker sessions only (stack-spec's engine.KindedDriver), so a host
+// registering it learns that a backend choosing it needs no cluster.
+func (driver) Sessions() []engine.SessionKind { return []engine.SessionKind{engine.SessionDocker} }
+
 func (driver) Open(options any) (engine.Engine, error) {
 	switch o := options.(type) {
 	case *Options:

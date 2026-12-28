@@ -119,6 +119,18 @@ func TestOpenFillsTheProcess(t *testing.T) {
 	}
 }
 
+// TestSessionsPassThrough: the plugin's driver reports the library's
+// session kinds, which the protocol sends before an engine is opened.
+func TestSessionsPassThrough(t *testing.T) {
+	d := driver{inner: composerigging.Driver(), env: func(string) (string, bool) { return "", false }}
+	if got := d.Sessions(); len(got) != 1 || got[0] != engine.SessionDocker {
+		t.Errorf("Sessions() = %v, want [docker]", got)
+	}
+	if got := (driver{inner: capture{}}).Sessions(); got != nil {
+		t.Errorf("a driver without Sessions: %v", got)
+	}
+}
+
 // capture is a driver that records the options it was opened with.
 type capture struct{ got *composerigging.Options }
 

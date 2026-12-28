@@ -54,6 +54,15 @@ type driver struct {
 func (d driver) Name() string { return d.inner.Name() }
 func (d driver) Options() any { return d.inner.Options() }
 
+// Sessions passes on the session kinds of the inner driver, which the
+// plugin protocol sends to the host before an engine is opened.
+func (d driver) Sessions() []engine.SessionKind {
+	if k, ok := d.inner.(interface{ Sessions() []engine.SessionKind }); ok {
+		return k.Sessions()
+	}
+	return nil
+}
+
 func (d driver) Open(options any) (engine.Engine, error) {
 	o, _ := options.(*composerigging.Options) //nolint:errcheck // nil means defaults
 	var opts composerigging.Options
