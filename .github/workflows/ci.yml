@@ -26,3 +26,35 @@ jobs:
   ci:
     name: CI
     uses: blairham/.github/.github/workflows/go-ci.yml@f94bb921c3a450d85b8eb85c4c60317a3124f6e0 # v0.0.9
+
+  changes:
+    name: Changes
+    uses: blairham/.github/.github/workflows/go-changes.yml@f94bb921c3a450d85b8eb85c4c60317a3124f6e0 # v0.0.9
+
+  # stack-spec's engine suite against the runner's docker, through its unix
+  # socket. It must pass, not skip.
+  docker:
+    name: Real docker conformance
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.changes.outputs.code == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: needs.changes.outputs.code == 'true'
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: true
+      - name: Run the conformance suite on docker
+        if: needs.changes.outputs.code == 'true'
+        env:
+          COMPOSE_RIGGING_REAL_DOCKER: "1"
+        run: |
+          set -euo pipefail
+          docker compose version
+          go test -race -count=1 -timeout 20m -run '^TestRealConformance$' -v . 2>&1 | tee "$RUNNER_TEMP/docker.log"
+          grep -q '^--- PASS: TestRealConformance ' "$RUNNER_TEMP/docker.log"

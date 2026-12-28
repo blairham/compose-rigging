@@ -12,6 +12,36 @@ host through this one.
 - **Sessions:** docker only (`engine.SessionDocker`). The session's endpoint and TLS material are
   the engine's only way to the daemon; it never reads `DOCKER_HOST` or a Docker context.
 
+## Using the engine
+
+```go
+reg := engine.NewRegistry()
+_ = reg.Register(composerigging.Driver())
+eng, err := reg.Open(composerigging.Name, &composerigging.Options{
+	Env:     map[string]string{"PATH": "/usr/bin:/bin"},
+	Secrets: lookup, // func(name string) (string, bool): where secret values come from
+})
+```
+
+| Option | |
+| --- | --- |
+| `docker` | The docker CLI, an absolute path. Empty means the first `docker` on `env`'s `PATH`. |
+| `env` | The whole environment of the docker CLI besides the endpoint, such as `PATH` and `DOCKER_CONFIG`. Variables that pick an endpoint, and every `COMPOSE_` variable, are refused. |
+| `projectDir` | The absolute directory builds and bind volumes are relative to. |
+| `tempDir` | Where each operation keeps its compose file and TLS material, in a private 0700 directory removed afterwards. Default `/tmp`. |
+| `timeout` | How long `Up` waits for readiness. Default 5m. |
+| `Secrets` | Go only, never decoded from a file: looks up secret values by variable name. |
+
+The docker CLI gets exactly `env` plus `DOCKER_HOST` and, for a TLS endpoint, `DOCKER_TLS_VERIFY=1`
+and `DOCKER_CERT_PATH`; compose commands also get the stack's secret values. An environment is a
+compose project named after the ref's name, labeled with its owner and the session's cluster, and
+the engine refuses to touch a project another owner, environment or tool made. `Down` removes only
+that project.
+
+The rendered file travels with the containers as a label, so the operations after `Up` need only
+the session. Every service carries the whole file, so `Up` after a change to the stack recreates
+every service.
+
 ## Rendering
 
 `render.Render` is a pure function from a stack to a compose file, the variables the compose
@@ -61,6 +91,9 @@ A command written as a string runs through `/bin/sh -c`; a list runs as is, with
 - A `started` dependency on a service that has readiness waits for it to be **healthy**.
 - **Resource requests** are reservations, which docker neither enforces nor places containers by.
 - An **fsGroup** does not change who owns a volume.
+- **Kill** sends `SIGKILL`, then starts the replicas again: docker treats a killed container as
+  stopped on purpose and would not restart it.
+- **Restart** restarts the service's containers; its init steps do not run again.
 
 ## License
 
