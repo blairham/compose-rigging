@@ -55,21 +55,32 @@ func TestRealConformance(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		if err := eng.Down(ctx, socketSession{}, ref, engine.DownOptions{}); err != nil {
-			t.Errorf("cleaning up: %v", err)
+		// The suite's own environment and its model checks' environment.
+		for _, r := range []engine.Ref{ref, {Name: ref.Name + "-model", Owner: ref.Owner}} {
+			if err := eng.Down(ctx, socketSession{}, r, engine.DownOptions{}); err != nil {
+				t.Errorf("cleaning up %s: %v", r.Name, err)
+			}
 		}
 	})
 	conformance.Engine(t, conformance.EngineHarness{
 		Driver:  composerigging.Driver(),
 		Options: opts,
 		Session: func(context.Context) (engine.Session, error) { return socketSession{}, nil },
-		Service: conformance.Service{
-			Image:   "busybox:1.37",
-			Command: []string{"httpd", "-f", "-p", "8080"},
-			Exec:    []string{"true"},
-			Port:    8080,
-		},
+		Service: realService(),
 		Env:     ref,
 		Timeout: 3 * time.Minute,
 	})
+}
+
+// realService is busybox serving /etc over HTTP: it has the shell and tools
+// the model checks need, and /hostname to probe on localhost.
+func realService() conformance.Service {
+	return conformance.Service{
+		Image:   "busybox:1.37",
+		Command: []string{"httpd", "-f", "-p", "8080", "-h", "/etc"},
+		Exec:    []string{"true"},
+		Port:    8080,
+		Shell:   true,
+		Probe:   []string{"wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/hostname"},
+	}
 }

@@ -159,13 +159,15 @@ func Entry() backends.Entry {
 func (*Engine) Name() string { return Name }
 
 // Capabilities reports what the engine does: everything a stack can need
-// and every operation, on docker sessions, honoring the compose block.
+// but fs-group (docker cannot give a group a volume), and every operation,
+// on docker sessions, honoring the compose block.
 func (*Engine) Capabilities() engine.Capabilities {
 	return engine.Capabilities{
 		Features: []engine.Feature{
-			engine.FeatureBuild, engine.FeatureExec, engine.FeatureHostPorts, engine.FeatureKill,
-			engine.FeatureLogs, engine.FeatureReadiness, engine.FeatureRestart, engine.FeatureScale,
-			engine.FeatureSecrets, engine.FeatureVolumes,
+			engine.FeatureBuild, engine.FeatureExec, engine.FeatureFiles, engine.FeatureHostPorts,
+			engine.FeatureInit, engine.FeatureKill, engine.FeatureLogs, engine.FeatureReadiness,
+			engine.FeatureRestart, engine.FeatureScale, engine.FeatureSecrets, engine.FeatureSidecars,
+			engine.FeatureVolumes,
 		},
 		Blocks:   []stack.BlockKind{stack.Compose},
 		Sessions: []engine.SessionKind{engine.SessionDocker},

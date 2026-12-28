@@ -39,7 +39,8 @@ refuses with a typed error rather than dropping what the stack asked for.
 | The engine contract on docker sessions: check, up, down, status, describe, endpoints, scale, restart, kill, logs, exec, ready | `composerigging.Engine` |
 | Registration in a stack-spec engine registry, and in `backends` as a docker-session engine | `composerigging.Driver`, `composerigging.Entry` |
 | Secrets as compose pass-through variables and compose secrets, never written to the file | `render.SecretVariable` |
-| The `compose:` block: `fsGroup`, files, init steps, sidecars, and per-secret variable names | `render.ServiceBlock`, `render.StackBlock` |
+| The model's files, init steps, sidecars (in the service's network namespace) and shell-string commands | `render.Render` |
+| The `compose:` block: per-secret variable names; its `fsGroup`, files, init steps and sidecars are deprecated (one release, with a warning) in favor of the model's | `render.StackBlock`, `render.ServiceBlock` |
 | Ownership labels on everything compose creates, and a refusal to touch a project another owner, environment or tool made | `render.Label*`, `*OwnerError`, `*ProjectError` |
 
 The engine passes stack-spec's engine conformance suite against a real docker daemon in CI.
@@ -118,9 +119,13 @@ compose, with every departure from Kubernetes, is in [the mapping](docs/architec
 - HTTP and TCP readiness need `/bin/sh` and one of `wget`, `curl`, `nc` or `bash` in the image,
   and an unhealthy replica still receives traffic.
 - Init steps run once for the service, not once per replica, and do not run again on restart.
-- Sidecars do not share the service's network or scratch volumes.
-- Resource requests are reservations docker neither enforces nor places containers by, and an
-  `fsGroup` does not change who owns a volume.
+- Sidecars share the service's network (`network_mode: service:<name>`) but not its scratch
+  volumes, and a service with sidecars runs one replica: a network namespace belongs to one
+  container.
+- The model's `fsGroup` is refused (the engine does not offer `fs-group`): docker cannot give a
+  group ownership of a volume. The deprecated `compose.fsGroup` keeps its old behavior, adding the
+  group without changing who owns a volume, until it is removed.
+- Resource requests are reservations docker neither enforces nor places containers by.
 - A replica that keeps failing makes `Up` fail after `timeout`, not right away.
 
 ## Tests

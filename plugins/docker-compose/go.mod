@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/blairham/compose-rigging v0.0.0
 	github.com/blairham/plugin-registry v0.7.0
-	github.com/blairham/stack-spec v0.8.0
+	github.com/blairham/stack-spec v0.9.0
 	github.com/blairham/stack-spec/plugin v0.1.0
 )
 

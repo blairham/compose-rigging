@@ -180,6 +180,9 @@ func (e *Engine) Scale(ctx context.Context, sess engine.Session, svc engine.Serv
 			return &render.HostPortError{Service: svc.Service, Host: port.Host, Replicas: replicas}
 		}
 	}
+	if len(ms.Sidecars) > 0 && replicas > 1 {
+		return &render.SidecarReplicasError{Service: svc.Service, Replicas: replicas}
+	}
 	env, err := e.secretEnv(p.meta, true)
 	if err != nil {
 		return err
@@ -209,10 +212,11 @@ func (e *Engine) open(
 	return c, p, ms, nil
 }
 
-// Restart restarts every replica of a service. Its init steps do not run
-// again.
+// Restart restarts every replica of a service, then its sidecars, which
+// live in its network namespace and lose it when it restarts. Its init
+// steps do not run again.
 func (e *Engine) Restart(ctx context.Context, sess engine.Session, svc engine.ServiceRef) (err error) {
-	c, p, _, err := e.open(ctx, sess, svc)
+	c, p, ms, err := e.open(ctx, sess, svc)
 	if err != nil {
 		return err
 	}
@@ -221,7 +225,21 @@ func (e *Engine) Restart(ctx context.Context, sess engine.Session, svc engine.Se
 	if err != nil {
 		return err
 	}
-	return c.compose(ctx, e, p.file, env, docker.Streams{}, "restart", svc.Service)
+	if rerr := c.compose(ctx, e, p.file, env, docker.Streams{}, "restart", svc.Service); rerr != nil {
+		return rerr
+	}
+	return e.restartSidecars(ctx, c, p, ms, env)
+}
+
+// restartSidecars restarts a service's sidecars, so they join the network
+// namespace of its new container.
+func (e *Engine) restartSidecars(
+	ctx context.Context, c *conn, p *project, ms render.MetaService, env map[string]string,
+) error {
+	if len(ms.Sidecars) == 0 {
+		return nil
+	}
+	return c.compose(ctx, e, p.file, env, docker.Streams{}, append([]string{"restart"}, ms.Sidecars...)...)
 }
 
 // replicasOf returns a service's own containers, or the one at index
@@ -248,7 +266,7 @@ func (e *Engine) Kill(
 	svc engine.ServiceRef,
 	opts engine.KillOptions,
 ) (err error) {
-	c, p, _, err := e.open(ctx, sess, svc)
+	c, p, ms, err := e.open(ctx, sess, svc)
 	if err != nil {
 		return err
 	}
@@ -269,7 +287,17 @@ func (e *Engine) Kill(
 	if kerr := c.Run(ctx, nil, docker.Streams{}, append([]string{"kill", "--signal", "KILL"}, ids...)...); kerr != nil {
 		return kerr
 	}
-	return c.Run(ctx, nil, docker.Streams{}, append([]string{"start"}, ids...)...)
+	if serr := c.Run(ctx, nil, docker.Streams{}, append([]string{"start"}, ids...)...); serr != nil {
+		return serr
+	}
+	if len(ms.Sidecars) == 0 {
+		return nil
+	}
+	env, err := e.secretEnv(p.meta, false)
+	if err != nil {
+		return err
+	}
+	return e.restartSidecars(ctx, c, p, ms, env)
 }
 
 // Logs writes a service's logs to w: every replica's, each line prefixed

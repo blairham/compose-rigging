@@ -32,23 +32,26 @@ verified.
 
 ## The compose block
 
-A service's `compose` block holds what the neutral model has no field for:
+Files, init steps, sidecars, `fsGroup` and shell-string commands are fields of stack-spec's model
+now, and the engine honors them there (see [the mapping](../architecture/mapping.md)):
 
 ```yaml
 services:
   api:
     image: example.dev/api:1
-    compose:
-      fsGroup: 1000               # processes join it; secrets and files are given to it
-      files:
-        - { path: /etc/api/app.conf, content: "listen 8080\n" }
-      init:                       # run to completion, in order, before the service
-        - { name: migrate, command: "api migrate && api seed" }
-      sidecars:                   # run beside the service, sharing its mounts
-        - { name: proxy, image: example.dev/proxy:1, ports: [{ container: 9090 }] }
+    files:
+      - { path: /etc/api/app.conf, content: "listen 8080\n" }
+    init:                         # run to completion, in order, before the service
+      - { name: migrate, command: "api migrate && api seed" }
+    sidecars:                     # in the service's network namespace, sharing its mounts
+      - { name: proxy, image: example.dev/proxy:1, ports: [9090] }
 ```
 
-A command written as a string runs through `/bin/sh -c`; a list runs as is, without a shell.
+**Deprecated.** A service's `compose` block still accepts `fsGroup`, `files`, `init` and
+`sidecars` for one release: each renders as before (a block `fsGroup` adds the group without
+changing who owns a volume) and `Up` reports a warning naming the model field it moves to. Setting
+one in both places is an error. They are removed in the next release. The model's `fsGroup` is
+refused: this engine does not offer `fs-group`.
 
 The stack-level `compose` block names the variable a secret's value is read from, where the default
 `render.SecretVariable` derives (`db-password` reads `DB_PASSWORD`) is not the one you want:
