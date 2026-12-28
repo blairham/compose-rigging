@@ -1,5 +1,12 @@
 # compose-rigging
 
+[![CI](https://github.com/blairham/compose-rigging/actions/workflows/ci.yml/badge.svg)](https://github.com/blairham/compose-rigging/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/blairham/compose-rigging/actions/workflows/codeql.yml/badge.svg)](https://github.com/blairham/compose-rigging/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/blairham/compose-rigging/badge)](https://scorecard.dev/viewer/?uri=github.com/blairham/compose-rigging)
+[![Go Reference](https://pkg.go.dev/badge/github.com/blairham/compose-rigging.svg)](https://pkg.go.dev/github.com/blairham/compose-rigging)
+[![Go version](https://img.shields.io/github/go-mod/go-version/blairham/compose-rigging)](go.mod)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 The docker-compose engine for [stack-spec](https://github.com/blairham/stack-spec) stacks. It
 renders a `stack.Stack` to a compose file and runs it with `docker compose` on the Docker endpoint
 of a docker session, so a stack that runs on Kubernetes through one engine runs on a single Docker
@@ -12,7 +19,62 @@ host through this one.
 - **Sessions:** docker only (`engine.SessionDocker`). The session's endpoint and TLS material are
   the engine's only way to the daemon; it never reads `DOCKER_HOST` or a Docker context.
 
-## Using the engine
+## Why
+
+A stack-spec stack describes services once, neutrally, and an engine runs it. A Kubernetes engine
+needs a cluster; this one needs only a Docker host. The same `stack.yaml` runs on either, and where
+compose cannot do exactly what a Kubernetes engine does, this engine says so in a warning or
+refuses with a typed error rather than dropping what the stack asked for.
+
+## What works
+
+| | Entry point |
+| --- | --- |
+| Render a stack to a compose file, as a pure function, with a warning for everything compose cannot express exactly | `render.Render` |
+| The engine contract on docker sessions: check, up, down, status, describe, endpoints, scale, restart, kill, logs, exec, ready | `composerigging.Engine` |
+| Registration in a stack-spec engine registry, and in `backends` as a docker-session engine | `composerigging.Driver`, `composerigging.Entry` |
+| Secrets as compose pass-through variables and compose secrets, never written to the file | `render.SecretVariable` |
+| The `compose:` block: `fsGroup`, files, init steps, sidecars, and per-secret variable names | `render.ServiceBlock`, `render.StackBlock` |
+| Ownership labels on everything compose creates, and a refusal to touch a project another owner, environment or tool made | `render.Label*`, `*OwnerError`, `*ProjectError` |
+
+The engine passes stack-spec's engine conformance suite against a real docker daemon in CI.
+
+## Quick start
+
+Render a stack without docker:
+
+```go
+s, err := stack.Decode("stack.yaml", []byte(src))
+// ...
+if err := stack.Validate(s); err != nil { /* ... */ }
+out, err := render.Render(render.Input{
+	Stack:   s,
+	Ref:     engine.Ref{Name: "dev", Owner: "alice"},
+	Cluster: "docker-1",
+	HostIP:  "127.0.0.1",
+	Secrets: lookup, // func(name string) (string, bool)
+})
+fmt.Println("project:", out.Project)
+for _, w := range out.Warnings {
+	fmt.Println("warning:", w)
+}
+os.Stdout.Write(out.File)
+```
+
+```text
+project: dev
+warning: services.web.readiness.http: compose has no HTTP probe: the healthcheck runs inside the container through /bin/sh with the first of wget, curl, nc and bash the image has, and fails naming them when it has none
+compose needs: POSTGRES_PASSWORD
+services:
+  db:
+    ...
+    environment:
+      POSTGRES_PASSWORD: null
+```
+
+[Getting started](docs/getting-started.md) has the whole program and its whole output.
+
+## How it runs
 
 ```go
 reg := engine.NewRegistry()
@@ -22,15 +84,6 @@ eng, err := reg.Open(composerigging.Name, &composerigging.Options{
 	Secrets: lookup, // func(name string) (string, bool): where secret values come from
 })
 ```
-
-| Option | |
-| --- | --- |
-| `docker` | The docker CLI, an absolute path. Empty means the first `docker` on `env`'s `PATH`. |
-| `env` | The whole environment of the docker CLI besides the endpoint, such as `PATH` and `DOCKER_CONFIG`. Variables that pick an endpoint, and every `COMPOSE_` variable, are refused. |
-| `projectDir` | The absolute directory builds and bind volumes are relative to. |
-| `tempDir` | Where each operation keeps its compose file and TLS material, in a private 0700 directory removed afterwards. Default `/tmp`. |
-| `timeout` | How long `Up` waits for readiness. Default 5m. |
-| `Secrets` | Go only, never decoded from a file: looks up secret values by variable name. |
 
 The docker CLI gets exactly `env` plus `DOCKER_HOST` and, for a TLS endpoint, `DOCKER_TLS_VERIFY=1`
 and `DOCKER_CERT_PATH`; compose commands also get the stack's secret values. An environment is a
@@ -42,59 +95,54 @@ The rendered file travels with the containers as a label, so the operations afte
 the session. Every service carries the whole file, so `Up` after a change to the stack recreates
 every service.
 
-## Rendering
+Every option is in the [options reference](docs/reference/options.md), and how a stack maps to
+compose, with every departure from Kubernetes, is in [the mapping](docs/architecture/mapping.md).
 
-`render.Render` is a pure function from a stack to a compose file, the variables the compose
-process needs for the stack's secrets, and a warning for everything compose cannot express
-exactly. Nothing a stack says is dropped silently: each field of the model is rendered, refused
-with a typed error, or warned about, and a test walks the model so a new field cannot slip past.
+## Documentation
 
-A secret's value never lands in the file. An environment-backed secret renders as `KEY: null`,
-compose's pass-through form, and a secret file as a compose secret sourced from the environment.
-Values are read from the environment the caller gives `Render`, under the name
-`render.SecretVariable` derives from the reference (`db-password` reads `DB_PASSWORD`), or the name
-the stack-level `compose` block gives it. A missing value is an error, never a container that
-starts without its credentials.
+| | |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | render a stack, step by step, and what it takes to run one |
+| [Options and the compose block](docs/reference/options.md) | every engine option, the `compose:` block, and the labels |
+| [The mapping](docs/architecture/mapping.md) | how a stack becomes a compose file, and every departure from Kubernetes |
+| [Go reference](https://pkg.go.dev/github.com/blairham/compose-rigging) | the package documentation |
 
-### The compose block
+### Known gaps
 
-A service's `compose` block holds what the neutral model has no field for:
+- The engine plugin protocol does not exist yet, so the engine is used as a Go library only.
+- `Up` after any change to the stack recreates every service, not only the ones that changed.
+- HTTP and TCP readiness need `/bin/sh` and one of `wget`, `curl`, `nc` or `bash` in the image,
+  and an unhealthy replica still receives traffic.
+- Init steps run once for the service, not once per replica, and do not run again on restart.
+- Sidecars do not share the service's network or scratch volumes.
+- Resource requests are reservations docker neither enforces nor places containers by, and an
+  `fsGroup` does not change who owns a volume.
+- A replica that keeps failing makes `Up` fail after `timeout`, not right away.
 
-```yaml
-services:
-  api:
-    image: example.dev/api:1
-    compose:
-      fsGroup: 1000               # processes join it; secrets and files are given to it
-      files:
-        - { path: /etc/api/app.conf, content: "listen 8080\n" }
-      init:                       # run to completion, in order, before the service
-        - { name: migrate, command: "api migrate && api seed" }
-      sidecars:                   # run beside the service, sharing its mounts
-        - { name: proxy, image: example.dev/proxy:1, ports: [{ container: 9090 }] }
+## Tests
+
+```sh
+make test   # go test -race ./...
 ```
 
-A command written as a string runs through `/bin/sh -c`; a list runs as is, without a shell.
+The unit tests need no docker: they run the engine against a fake docker CLI, compare
+`render.Render` with golden files under `render/testdata/`, and walk the stack model so a new
+field cannot go unrendered. stack-spec's conformance suite runs against a real docker daemon in
+CI only (`TestRealConformance`, with `COMPOSE_RIGGING_REAL_DOCKER=1`).
 
-### Departures from Kubernetes
+## Contributing
 
-- **Init steps** are one-shot compose services the service waits on with
-  `service_completed_successfully`. They default to the service's image and environment. They
-  run once for the service, not once per replica, and restarting the service does not run them
-  again.
-- **Sidecars** are compose services of their own. They share the service's named and bind volumes,
-  files and secrets, but not its network (they reach it by name, not `localhost`) or its scratch
-  volumes, and their replicas are not paired with the service's.
-- **Readiness** is a healthcheck. An HTTP or TCP probe runs inside the container through
-  `/bin/sh` with whichever of `wget`, `curl`, `nc` and `bash` the image has, and fails with a
-  message naming them when it has none. An unhealthy replica still receives traffic.
-- A `started` dependency on a service that has readiness waits for it to be **healthy**.
-- **Resource requests** are reservations, which docker neither enforces nor places containers by.
-- An **fsGroup** does not change who owns a volume.
-- **Kill** sends `SIGKILL`, then starts the replicas again: docker treats a killed container as
-  stopped on purpose and would not restart it.
-- **Restart** restarts the service's containers; its init steps do not run again.
+Contributions are welcome; read [CONTRIBUTING.md](CONTRIBUTING.md) first. Contributions require a
+signed [CLA](CLA.md). This project follows a [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+Report vulnerabilities privately, never in a public issue; see [SECURITY.md](SECURITY.md). A
+secret value that reaches a compose file, or an operation on a project the engine did not make, is
+a vulnerability.
+
+Releases are signed with cosign; see [Verifying a release](SECURITY.md#verifying-a-release).
 
 ## License
 
-[Apache License 2.0](LICENSE).
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE).
