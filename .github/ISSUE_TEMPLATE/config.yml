@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/blairham/compose-rigging/security/advisories/new
+    about: Privately, please -- especially a secret value that ends up in a compose file or in compose-rigging's output.

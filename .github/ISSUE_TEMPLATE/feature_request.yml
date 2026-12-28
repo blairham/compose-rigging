@@ -1,0 +1,22 @@
+name: Feature request
+description: Something compose-rigging should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like compose-rigging to do?
+      description: The problem first, then the change you have in mind.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - rendering a stack to a compose file
+        - running and managing an environment
+        - readiness and ordering
+        - something else
+    validations:
+      required: true
