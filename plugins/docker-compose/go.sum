@@ -1,9 +1,9 @@
 github.com/blairham/plugin-registry v0.7.0 h1:EIBj1Aj6uAiX2NEZalLSnizgOvt3fgQxJALmr6Fndfc=
 github.com/blairham/plugin-registry v0.7.0/go.mod h1:xPUQWfMaa52oDuMQU3VxshkFVyhJHHGCbARS0V/wHRo=
-github.com/blairham/stack-spec v0.7.0 h1:LZD2Zrvp/xGbQRqJVNWgAmGhBHFZrgLQZ7u2+bZ7/3s=
-github.com/blairham/stack-spec v0.7.0/go.mod h1:eU7BOWUszGbzXsbZhN/t8PQCkfqdFJ5q1ybkuUAf8Is=
-github.com/blairham/stack-spec/plugin v0.0.0 h1:wpBTEx+V6I0cxnus9ObZVhQgxH4Gsvt7NV7eSZe4GrU=
-github.com/blairham/stack-spec/plugin v0.0.0/go.mod h1:xYBIBQ8QlmfGknxzkQbziVU2qx06Yikom/ZTIDaXoAg=
+github.com/blairham/stack-spec v0.8.0 h1:oHXHHm+Xro04XXATDp9BRkofa523M5No5m069LCnk1w=
+github.com/blairham/stack-spec v0.8.0/go.mod h1:eU7BOWUszGbzXsbZhN/t8PQCkfqdFJ5q1ybkuUAf8Is=
+github.com/blairham/stack-spec/plugin v0.1.0 h1:6NpN264jZUygq2l2TlLMK8u22vxSRjCFGShBSpiqdiU=
+github.com/blairham/stack-spec/plugin v0.1.0/go.mod h1:p4FQBPKV7JxRgpq5rtWkscKCNNlI4MCpM5DJ+D859p0=
 github.com/bufbuild/protocompile v0.14.1 h1:iA73zAf/fyljNjQKwYzUHD6AD4R8KMasmwa/FBatYVw=
 github.com/bufbuild/protocompile v0.14.1/go.mod h1:ppVdAIhbr2H8asPk6k4pY7t9zB1OU5DoEw9xY/FUi1c=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=

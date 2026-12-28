@@ -67,6 +67,12 @@ func TestThePluginServesItsEngine(t *testing.T) {
 	if d.Name() != composerigging.Name {
 		t.Errorf("Name() = %q, want %q", d.Name(), composerigging.Name)
 	}
+	// A host registers an engine before it opens one, from the session
+	// kinds the plugin reports: without them it assumes kubernetes, and
+	// refuses this engine on the docker provider.
+	if got := engine.SessionsOf(d); len(got) != 1 || got[0] != engine.SessionDocker {
+		t.Errorf("SessionsOf over the wire = %v, want [docker]", got)
+	}
 	opts, ok := d.Options().(*plugin.RawOptions)
 	if !ok {
 		t.Fatalf("options are %T", d.Options())
